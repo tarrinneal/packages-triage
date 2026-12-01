@@ -152,9 +152,23 @@ Map<String, String> parseSuggestedReviewers(String markdown) {
 
   final result = <String, String>{};
   for (final pkg in allPackages) {
-    final List<({String header, List<String> packages, List<String> bullets})> matching = sections
-        .where((section) => section.packages.any((String p) => p == pkg || p.startsWith('${pkg}_')))
-        .toList();
+    final exact = <({String header, List<String> packages, List<String> bullets})>[];
+    final parents = <({String header, List<String> packages, List<String> bullets})>[];
+    final children = <({String header, List<String> packages, List<String> bullets})>[];
+    for (final section in sections) {
+      if (section.packages.contains(pkg)) {
+        exact.add(section);
+      } else if (section.packages.any((String p) => pkg.startsWith('${p}_'))) {
+        parents.add(section);
+      } else if (section.packages.any((String p) => p.startsWith('${pkg}_'))) {
+        children.add(section);
+      }
+    }
+    final matching = <({String header, List<String> packages, List<String> bullets})>[
+      ...exact,
+      ...parents,
+      ...children,
+    ];
     if (matching.isEmpty) {
       continue;
     }

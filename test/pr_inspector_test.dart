@@ -598,4 +598,21 @@ void main() {
       client.close();
     }
   });
+
+  test('parseSuggestedReviewers includes parent package reviewers for subpackages', () {
+    final Map<String, String> reviewers = parseSuggestedReviewers('''
+`camera`:
+  - **Cross-platform**: @bparrishMines
+  - **Android**: @camsim99
+  - **iOS**: @hellohuanlin, @louisehsu
+
+`camera_android`:
+  - @camsim99
+''');
+    expect(reviewers['camera_android'], contains('Suggested reviewers (camera_android):'));
+    expect(reviewers['camera_android'], contains('camera:'));
+    expect(reviewers['camera_android'], contains('@bparrishMines'));
+    expect(reviewers['camera_android'], contains('@hellohuanlin, @louisehsu'));
+    expect(reviewers['camera'], contains('camera_android:'));
+  });
 }
