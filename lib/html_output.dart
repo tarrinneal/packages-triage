@@ -1572,6 +1572,15 @@ const String _css = r'''
     flex-direction: column;
     gap: 8px;
   }
+  .companion-warning {
+    margin: 0;
+    padding: 7px 9px;
+    border-radius: 8px;
+    background: var(--due-bg);
+    color: var(--due);
+    border: 1px solid var(--border);
+    font-size: 0.78rem;
+  }
   .companion-topbar {
     display: flex;
     flex-wrap: wrap;
@@ -1800,6 +1809,7 @@ const String _script = r'''
   const openedTabsByUrl = new Map();
   let sharedGitHubTab = null;
   let sharedGitHubUrl = '';
+  let companionPopupWarning = '';
 
   function escapeHtml(str) {
     return String(str || '')
@@ -1980,8 +1990,12 @@ const String _script = r'''
         ? `<button type="button" class="companion-btn primary" data-action="popout" title="Float this bar on top of Chrome while browsing GitHub">🪟 Float on top</button>
            <button type="button" class="companion-btn" data-action="close-dock" title="Hide panel">✕</button>`
         : '';
+    const popupWarningHtml = companionPopupWarning
+        ? `<p class="companion-warning">${escapeHtml(companionPopupWarning)}</p>`
+        : '';
 
     return `<div class="companion-card">
+      ${popupWarningHtml}
       <div class="companion-topbar">
         <span class="companion-section-meta">${posText}</span>
         <div class="companion-nav">
@@ -2345,6 +2359,25 @@ const String _script = r'''
     }
   }
 
+  function openBatchUrls(urls) {
+    let blocked = 0;
+    for (const url of urls) {
+      const existing = openedTabsByUrl.get(url);
+      if (existing && !existing.closed) {
+        continue;
+      }
+      const win = window.open(url, '_blank');
+      if (win) {
+        openedTabsByUrl.set(url, win);
+      } else {
+        blocked += 1;
+      }
+    }
+    companionPopupWarning = blocked > 0
+        ? `Browser blocked ${blocked} tab${blocked === 1 ? '' : 's'} — allow pop-ups for this site in your address bar to open multiple tabs at once, or step through the queue with Next ▶.`
+        : '';
+  }
+
   for (const sectionEl of sections) {
     const batchBtn = sectionEl.querySelector('.open-batch');
     const allBtn = sectionEl.querySelector('.open-all');
@@ -2362,12 +2395,7 @@ const String _script = r'''
           offset = 0;
         }
         const batchRows = sectionRows.slice(offset, offset + 10);
-        for (const url of links.slice(offset, offset + 10)) {
-          const win = window.open(url, '_blank');
-          if (win) {
-            openedTabsByUrl.set(url, win);
-          }
-        }
+        openBatchUrls(links.slice(offset, offset + 10));
         if (batchRows.length > 0) {
           companionQueue = batchRows;
           companionIndex = 0;
@@ -2389,12 +2417,7 @@ const String _script = r'''
         e.preventDefault();
         e.stopPropagation();
         const sectionRows = visibleRows(sectionEl);
-        for (const url of visibleLinks(sectionEl)) {
-          const win = window.open(url, '_blank');
-          if (win) {
-            openedTabsByUrl.set(url, win);
-          }
-        }
+        openBatchUrls(visibleLinks(sectionEl));
         if (sectionRows.length > 0) {
           companionQueue = sectionRows;
           companionIndex = 0;
