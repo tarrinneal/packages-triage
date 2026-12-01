@@ -727,6 +727,7 @@ void main() {
       expect(pageHtml, contains('sharedGitHubUrl === url'));
       expect(pageHtml, contains('Suggested Reviewers (from SUGGESTED_REVIEWERS.md)'));
       expect(pageHtml, contains('Auto-open GitHub'));
+      expect(pageHtml, contains('Close tab on Next'));
     }
   });
 

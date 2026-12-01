@@ -1741,6 +1741,7 @@ const String _script = r'''
   const designStorageKey = 'prTriage.showDesign';
   const waitingResponseStorageKey = 'prTriage.hideWaitingForResponse';
   const companionAutoOpenStorageKey = 'prTriage.companionAutoOpen';
+  const companionCloseOnNextStorageKey = 'prTriage.companionCloseOnNext';
   const lastRunStorageKey = 'prTriage.lastWorkflowRunAt';
   const cooldownMs = 5 * 60 * 1000;
   const filter = document.getElementById('filter');
@@ -1765,6 +1766,7 @@ const String _script = r'''
   let showDesign = showDesignCheckbox ? showDesignCheckbox.checked : showHiddenDefault;
   let hideWaitingResponse = hideWaitingCheckbox ? hideWaitingCheckbox.checked : true;
   let companionAutoOpen = true;
+  let companionCloseOnNext = false;
   let onlyFollowUp = false;
   try {
     const savedCommunity = localStorage.getItem(communityStorageKey);
@@ -1797,6 +1799,10 @@ const String _script = r'''
     const savedAutoOpen = localStorage.getItem(companionAutoOpenStorageKey);
     if (savedAutoOpen !== null) {
       companionAutoOpen = savedAutoOpen === 'true';
+    }
+    const savedCloseOnNext = localStorage.getItem(companionCloseOnNextStorageKey);
+    if (savedCloseOnNext !== null) {
+      companionCloseOnNext = savedCloseOnNext === 'true';
     }
   } catch (e) {
     // Storage may be unavailable for file: URLs; use the default.
@@ -1943,6 +1949,41 @@ const String _script = r'''
     }
   }
 
+  function closeTabForUrl(url) {
+    if (!url) {
+      return;
+    }
+    const existing = openedTabsByUrl.get(url);
+    if (existing) {
+      if (!existing.closed) {
+        existing.close();
+      }
+      openedTabsByUrl.delete(url);
+      return;
+    }
+    if (!companionAutoOpen && sharedGitHubTab && !sharedGitHubTab.closed && sharedGitHubUrl === url) {
+      sharedGitHubTab.close();
+      sharedGitHubTab = null;
+      sharedGitHubUrl = '';
+    }
+  }
+
+  function stepCompanion(delta, { closeCurrent = false } = {}) {
+    if (companionQueue.length === 0) {
+      return;
+    }
+    const prevUrl = extractRowData(companionQueue[companionIndex]).url;
+    if (closeCurrent && prevUrl) {
+      closeTabForUrl(prevUrl);
+    }
+    companionIndex = (companionIndex + delta + companionQueue.length) % companionQueue.length;
+    renderCompanion();
+    if (companionAutoOpen) {
+      const nextUrl = extractRowData(companionQueue[companionIndex]).url;
+      openOrFocusGitHub(nextUrl);
+    }
+  }
+
   function buildCompanionHtml(inPip) {
     if (companionQueue.length === 0) {
       return `<div class="companion-card"><div class="empty">No visible items to triage.</div></div>`;
@@ -2002,6 +2043,10 @@ const String _script = r'''
           <label class="companion-auto-label" title="Automatically open or focus the GitHub tab when stepping with Prev/Next or clicking a #number pill">
             <input type="checkbox" data-action="toggle-auto-open"${companionAutoOpen ? ' checked' : ''}>
             <span>Auto-open GitHub</span>
+          </label>
+          <label class="companion-auto-label" title="Close the current item's opened GitHub tab when stepping forward with Next">
+            <input type="checkbox" data-action="toggle-close-on-next"${companionCloseOnNext ? ' checked' : ''}>
+            <span>Close tab on Next</span>
           </label>
           <button type="button" class="companion-btn" data-action="prev"${companionQueue.length <= 1 ? ' disabled' : ''}>◀ Prev</button>
           <button type="button" class="companion-btn" data-action="next"${companionQueue.length <= 1 ? ' disabled' : ''}>Next ▶</button>
@@ -2077,19 +2122,9 @@ const String _script = r'''
       }
       const action = actionEl.getAttribute('data-action');
       if (action === 'prev' && companionQueue.length > 0) {
-        companionIndex = (companionIndex - 1 + companionQueue.length) % companionQueue.length;
-        renderCompanion();
-        if (companionAutoOpen) {
-          const item = extractRowData(companionQueue[companionIndex]);
-          openOrFocusGitHub(item.url);
-        }
+        stepCompanion(-1);
       } else if (action === 'next' && companionQueue.length > 0) {
-        companionIndex = (companionIndex + 1) % companionQueue.length;
-        renderCompanion();
-        if (companionAutoOpen) {
-          const item = extractRowData(companionQueue[companionIndex]);
-          openOrFocusGitHub(item.url);
-        }
+        stepCompanion(1, { closeCurrent: companionCloseOnNext });
       } else if (action === 'open-github' && companionQueue.length > 0) {
         const item = extractRowData(companionQueue[companionIndex]);
         openOrFocusGitHub(item.url, true);
@@ -2102,11 +2137,22 @@ const String _script = r'''
       }
     });
     rootEl.addEventListener('change', (e) => {
-      const toggle = e.target.closest('[data-action="toggle-auto-open"]');
-      if (toggle) {
-        companionAutoOpen = toggle.checked;
+      const autoOpenToggle = e.target.closest('[data-action="toggle-auto-open"]');
+      if (autoOpenToggle) {
+        companionAutoOpen = autoOpenToggle.checked;
         try {
           localStorage.setItem(companionAutoOpenStorageKey, String(companionAutoOpen));
+        } catch (err) {
+          // Ignore storage errors.
+        }
+        renderCompanion();
+        return;
+      }
+      const closeOnNextToggle = e.target.closest('[data-action="toggle-close-on-next"]');
+      if (closeOnNextToggle) {
+        companionCloseOnNext = closeOnNextToggle.checked;
+        try {
+          localStorage.setItem(companionCloseOnNextStorageKey, String(companionCloseOnNext));
         } catch (err) {
           // Ignore storage errors.
         }
@@ -2171,22 +2217,10 @@ const String _script = r'''
         pipWindow.addEventListener('keydown', (e) => {
           if (e.key === 'ArrowLeft' || e.key === '[') {
             e.preventDefault();
-            if (companionQueue.length > 0) {
-              companionIndex = (companionIndex - 1 + companionQueue.length) % companionQueue.length;
-              renderCompanion();
-              if (companionAutoOpen) {
-                openOrFocusGitHub(extractRowData(companionQueue[companionIndex]).url);
-              }
-            }
+            stepCompanion(-1);
           } else if (e.key === 'ArrowRight' || e.key === ']') {
             e.preventDefault();
-            if (companionQueue.length > 0) {
-              companionIndex = (companionIndex + 1) % companionQueue.length;
-              renderCompanion();
-              if (companionAutoOpen) {
-                openOrFocusGitHub(extractRowData(companionQueue[companionIndex]).url);
-              }
-            }
+            stepCompanion(1, { closeCurrent: companionCloseOnNext });
           }
         });
         pipWindow.addEventListener('pagehide', () => {
