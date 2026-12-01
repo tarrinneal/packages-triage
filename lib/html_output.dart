@@ -2412,6 +2412,11 @@ const String _script = r'''
       const firstWin = openedTabsByUrl.get(firstUrl);
       if (firstWin && !firstWin.closed) {
         firstWin.focus();
+        setTimeout(() => {
+          if (!firstWin.closed) {
+            firstWin.focus();
+          }
+        }, 100);
       }
     }
     companionPopupWarning = blocked > 0
