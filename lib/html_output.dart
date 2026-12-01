@@ -2407,6 +2407,13 @@ const String _script = r'''
         blocked += 1;
       }
     }
+    const firstUrl = urls[0];
+    if (firstUrl) {
+      const firstWin = openedTabsByUrl.get(firstUrl);
+      if (firstWin && !firstWin.closed) {
+        firstWin.focus();
+      }
+    }
     companionPopupWarning = blocked > 0
         ? `Browser blocked ${blocked} tab${blocked === 1 ? '' : 's'} — allow pop-ups for this site in your address bar to open multiple tabs at once, or step through the queue with Next ▶.`
         : '';
