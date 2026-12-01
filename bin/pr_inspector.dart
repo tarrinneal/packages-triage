@@ -605,6 +605,13 @@ Future<void> _report(
     }
   }
 
+  if (suggestedReviewers.isEmpty &&
+      repos.any((String r) => r == 'flutter/packages' || r == 'flutter/core-packages')) {
+    suggestedReviewers.addAll(
+      await fetchSuggestedReviewers(client, 'flutter/packages', onWarning: _warn),
+    );
+  }
+
   final allPRs = <PRInfo>[];
   for (final MapEntry<String, List<Map<String, dynamic>>> entry in listingsByRepo.entries) {
     final String repo = entry.key;

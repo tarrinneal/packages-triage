@@ -229,6 +229,44 @@ String? detectGitHubRepo({Directory? workingDirectory}) {
   return null;
 }
 
+Future<String?> _fetchRepoTextFile(
+  GitHubClient client,
+  String repo,
+  String path, {
+  String? warningLabel,
+  void Function(String message)? onWarning,
+}) async {
+  try {
+    final GitHubResponse response = await client.get(_apiUrl('/repos/$repo/contents/$path'));
+    final content = (response.json! as Map<String, dynamic>)['content'] as String?;
+    if (content == null) {
+      return null;
+    }
+    return utf8.decode(base64.decode(content.replaceAll(RegExp(r'\s'), '')));
+  } on GitHubException catch (e) {
+    // Not every repository has the file (or replay recording).
+    if (e.statusCode != 404 && !e.message.startsWith('No recorded response')) {
+      onWarning?.call('Could not read ${warningLabel ?? '$repo:$path'}: $e');
+    }
+  } on FormatException catch (e) {
+    onWarning?.call('Could not read ${warningLabel ?? '$repo:$path'}: $e');
+  }
+  return null;
+}
+
+/// Fetches and parses `SUGGESTED_REVIEWERS.md` from [repo] into a map from
+/// package name to suggested reviewer descriptions, without altering team
+/// membership.
+Future<Map<String, String>> fetchSuggestedReviewers(
+  GitHubClient client,
+  String repo, {
+  String path = defaultRosterFile,
+  void Function(String message)? onWarning,
+}) async {
+  final String? text = await _fetchRepoTextFile(client, repo, path, onWarning: onWarning);
+  return text == null ? const <String, String>{} : parseSuggestedReviewers(text);
+}
+
 /// Builds a set of team members' logins, in lowercase, that doesn't depend on
 /// what org membership the caller can see.
 ///
@@ -258,12 +296,14 @@ Future<Set<String>> fetchRoster(
     final int colonIndex = rosterFile.indexOf(':');
     final String targetRepo = colonIndex > 0 ? rosterFile.substring(0, colonIndex) : repo;
     final String targetPath = colonIndex > 0 ? rosterFile.substring(colonIndex + 1) : rosterFile;
-    try {
-      final GitHubResponse response = await client.get(
-        _apiUrl('/repos/$targetRepo/contents/$targetPath'),
-      );
-      final content = (response.json! as Map<String, dynamic>)['content']! as String;
-      final String text = utf8.decode(base64.decode(content.replaceAll(RegExp(r'\s'), '')));
+    final String? text = await _fetchRepoTextFile(
+      client,
+      targetRepo,
+      targetPath,
+      warningLabel: rosterFile,
+      onWarning: onWarning,
+    );
+    if (text != null) {
       roster.addAll(
         RegExp(r'@([A-Za-z0-9-]+)').allMatches(text).map((Match m) => m.group(1)!.toLowerCase()),
       );
@@ -271,34 +311,21 @@ Future<Set<String>> fetchRoster(
         suggestedReviewers.addAll(parseSuggestedReviewers(text));
       }
       foundSuggestedReviewers = true;
-    } on GitHubException catch (e) {
-      // Not every repository has the file.
-      if (e.statusCode != 404) {
-        onWarning?.call('Could not read $rosterFile: $e');
-      }
-    } on FormatException catch (e) {
-      onWarning?.call('Could not read $rosterFile: $e');
     }
   }
 
   if (!foundSuggestedReviewers) {
     for (final codeownersPath in const <String>['.github/CODEOWNERS', 'CODEOWNERS']) {
-      try {
-        final GitHubResponse response = await client.get(
-          _apiUrl('/repos/$repo/contents/$codeownersPath'),
-        );
-        final content = (response.json! as Map<String, dynamic>)['content'] as String?;
-        if (content != null) {
-          final String text = utf8.decode(base64.decode(content.replaceAll(RegExp(r'\s'), '')));
-          roster.addAll(parseCodeowners(text));
-          break;
-        }
-      } on GitHubException catch (e) {
-        if (e.statusCode != 404 && !e.message.startsWith('No recorded response')) {
-          onWarning?.call('Could not read $codeownersPath: $e');
-        }
-      } on FormatException catch (e) {
-        onWarning?.call('Could not read $codeownersPath: $e');
+      final String? text = await _fetchRepoTextFile(
+        client,
+        repo,
+        codeownersPath,
+        warningLabel: codeownersPath,
+        onWarning: onWarning,
+      );
+      if (text != null) {
+        roster.addAll(parseCodeowners(text));
+        break;
       }
     }
   }

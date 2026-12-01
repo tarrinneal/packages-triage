@@ -581,4 +581,21 @@ void main() {
     expect(parseGitHubRepoFromRemoteUrl('ssh://git@github.com/acme/widgets.git'), 'acme/widgets');
     expect(parseGitHubRepoFromRemoteUrl('https://gitlab.com/acme/widgets.git'), isNull);
   });
+
+  test('fetchSuggestedReviewers loads package mappings without altering team roster', () async {
+    final GitHubClient client = replayClient(<String, Map<String, Object?>>{
+      _url('/repos/flutter/packages/contents/SUGGESTED_REVIEWERS.md'): _ok(<String, Object?>{
+        'content': base64.encode(utf8.encode('`camera`:\n  - @bparrishMines\n')),
+      }),
+    });
+    try {
+      final Map<String, String> reviewers = await fetchSuggestedReviewers(
+        client,
+        'flutter/packages',
+      );
+      expect(reviewers['camera'], contains('@bparrishMines'));
+    } finally {
+      client.close();
+    }
+  });
 }
